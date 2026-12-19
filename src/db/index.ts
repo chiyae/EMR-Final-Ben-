@@ -1,6 +1,6 @@
-import 'dotenv/config';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { getDatabaseUrl, isLocalDatabaseUrl } from './connection.ts';
 import * as schema from './schema.ts';
 
 declare global {
@@ -9,10 +9,15 @@ declare global {
 
 export const createPool = () => {
   if (!global._postgresPool) {
-    const connectionString = process.env['DATABASE_URL'] || process.env['POSTGRES_URL'];
+    const connectionString = getDatabaseUrl();
     const useSsl =
-      process.env['SQL_SSL'] === 'true' ||
-      Boolean(connectionString && !connectionString.includes('localhost') && !connectionString.includes('127.0.0.1'));
+      process.env['SQL_SSL'] === 'true' || Boolean(connectionString && !isLocalDatabaseUrl(connectionString));
+
+    if (!connectionString && !process.env['SQL_HOST']) {
+      console.error(
+        'No database configured: set DATABASE_URL (Neon) or SQL_HOST/SQL_USER/SQL_PASSWORD/SQL_DB_NAME.'
+      );
+    }
 
     global._postgresPool = new Pool(
       connectionString

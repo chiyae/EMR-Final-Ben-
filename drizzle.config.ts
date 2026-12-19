@@ -1,13 +1,17 @@
 import { defineConfig } from 'drizzle-kit';
-import * as dotenv from 'dotenv';
+import { getUnpooledDatabaseUrl } from './src/db/connection.ts';
 
-dotenv.config();
-
-const connectionString = process.env.DATABASE_URL;
+const connectionString = getUnpooledDatabaseUrl();
 const sqlHost = process.env.SQL_HOST;
 const sqlDbName = process.env.SQL_DB_NAME;
-const user = process.env.SQL_USER || process.env.SQL_ADMIN_USER;
-const password = process.env.SQL_PASSWORD || process.env.SQL_ADMIN_PASSWORD;
+const user = process.env.SQL_ADMIN_USER || process.env.SQL_USER;
+const password = process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD;
+
+if (!connectionString && (!sqlHost || !sqlDbName || !user || !password)) {
+  throw new Error(
+    'Set DATABASE_URL (Neon) or SQL_HOST, SQL_DB_NAME, SQL_USER and SQL_PASSWORD before running drizzle-kit.'
+  );
+}
 
 export default defineConfig({
   schema: './src/db/schema.ts',
@@ -17,11 +21,12 @@ export default defineConfig({
   dbCredentials: connectionString
     ? { url: connectionString }
     : {
-        host: sqlHost || 'localhost',
-        user: user || 'postgres',
-        password: password || 'Chiyanjano12@B',
-        database: sqlDbName || 'postgres',
-        ssl: false,
+        host: sqlHost!,
+        port: process.env.SQL_PORT ? Number(process.env.SQL_PORT) : 5432,
+        user: user!,
+        password: password!,
+        database: sqlDbName!,
+        ssl: process.env.SQL_SSL === 'true' ? { rejectUnauthorized: false } : false,
       },
   verbose: true,
 });
