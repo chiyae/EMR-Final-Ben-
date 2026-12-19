@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
+import { ensureSchema } from '../../db/schemaBootstrap.ts';
 import * as schema from '../../db/schema.ts';
 import { getRlsStatus, withRlsContext } from '../../db/rls.ts';
 import { hashPassword, verifyPassword, isBcryptHash } from '../../lib/auth.ts';
@@ -80,6 +81,7 @@ export function createAuthRouter(): Router {
   router.post('/api/onboarding/complete', async (req, res) => {
     const clientIp = getClientIp(req);
     try {
+      await ensureSchema();
       const existingSettings = await db.select().from(schema.clinicSettingsTable).limit(1);
       if (existingSettings.length > 0 && existingSettings[0].clinicName?.trim()) {
         await writeAuditLog({
@@ -195,7 +197,14 @@ export function createAuthRouter(): Router {
       });
     } catch (err) {
       console.error('Onboarding completion error:', err);
-      res.status(500).json({ success: false, error: 'Failed to complete clinic setup.' });
+      const cause = (err as any)?.cause ?? err;
+      const code = typeof cause?.code === 'string' ? cause.code : undefined;
+      const reason = typeof cause?.message === 'string' ? cause.message.slice(0, 200) : undefined;
+      res.status(500).json({
+        success: false,
+        error: 'Failed to complete clinic setup.',
+        diagnostic: [code, reason].filter(Boolean).join(': ') || undefined,
+      });
     }
   });
 
