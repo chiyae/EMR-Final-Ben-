@@ -6,6 +6,7 @@ import { promisify } from 'util';
 import zlib from 'zlib';
 import { eq } from 'drizzle-orm';
 import os from 'os';
+import { getPgCliConnection, pgCliEnv } from '../../db/connection.ts';
 import { db } from '../../db/index.ts';
 import { ensurePostgresRls } from '../../db/rls.ts';
 import * as schema from '../../db/schema.ts';
@@ -105,19 +106,15 @@ export async function runEncryptedDatabaseBackup(
   const safeStamp = timestamp.replace(/[:.]/g, '-');
   const fileName = `mpmclinic-backup-${safeStamp}.sql.gz.enc`;
 
-  const host = process.env.SQL_HOST || 'localhost';
-  const port = process.env.SQL_PORT || '5432';
-  const user = process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres';
-  const password = process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || '';
-  const dbName = process.env.SQL_DB_NAME || 'opd-clinic-portal';
+  const conn = getPgCliConnection();
   const pgDumpBin = process.env.PG_DUMP_PATH || 'pg_dump';
 
   try {
     const { stdout } = await execFileAsync(
       pgDumpBin,
-      ['-h', host, '-p', String(port), '-U', user, '--no-owner', '--no-acl', dbName],
+      ['-h', conn.host, '-p', conn.port, '-U', conn.user, '--no-owner', '--no-acl', conn.dbName],
       {
-        env: { ...process.env, PGPASSWORD: password },
+        env: pgCliEnv(conn),
         maxBuffer: 100 * 1024 * 1024,
         encoding: 'buffer',
       }
@@ -301,42 +298,26 @@ export async function restoreEncryptedDatabaseBackup(params: {
     const tmpSqlPath = path.join(os.tmpdir(), `mpmclinic-restore-${Date.now()}.sql`);
     fs.writeFileSync(tmpSqlPath, sqlBuf);
 
-    const host = process.env.SQL_HOST || 'localhost';
-    const port = process.env.SQL_PORT || '5432';
-    const user = process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'postgres';
-    const password = process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || '';
-    const dbName = process.env.SQL_DB_NAME || 'opd-clinic-portal';
+    const conn = getPgCliConnection();
     const psqlBin = process.env.PG_PSQL_PATH || 'psql';
+    const psqlBaseArgs = ['-h', conn.host, '-p', conn.port, '-U', conn.user, '-d', conn.dbName, '-v', 'ON_ERROR_STOP=1'];
 
     try {
       // Drop & recreate public schema cleanly so pg_dump SQL restores without duplicate-object conflicts
       await execFileAsync(
         psqlBin,
-        [
-          '-h',
-          host,
-          '-p',
-          String(port),
-          '-U',
-          user,
-          '-d',
-          dbName,
-          '-v',
-          'ON_ERROR_STOP=1',
-          '-c',
-          'DROP SCHEMA public CASCADE; CREATE SCHEMA public;',
-        ],
+        [...psqlBaseArgs, '-c', 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'],
         {
-          env: { ...process.env, PGPASSWORD: password },
+          env: pgCliEnv(conn),
           maxBuffer: 10 * 1024 * 1024,
         }
       );
 
       await execFileAsync(
         psqlBin,
-        ['-h', host, '-p', String(port), '-U', user, '-d', dbName, '-v', 'ON_ERROR_STOP=1', '-f', tmpSqlPath],
+        [...psqlBaseArgs, '-f', tmpSqlPath],
         {
-          env: { ...process.env, PGPASSWORD: password },
+          env: pgCliEnv(conn),
           maxBuffer: 50 * 1024 * 1024,
         }
       );
